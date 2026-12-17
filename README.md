@@ -8,6 +8,22 @@
 
 只依赖 Python 3.10+ 标准库，无第三方依赖。
 
+网页版（GitHub Pages，纯静态，浏览器直接请求中转端点）：[https://clsddy.github.io/llm-relay-diff/](https://clsddy.github.io/llm-relay-diff/)
+
+## 网页版
+
+`web/` 是纯静态的前端，部署在 GitHub Pages 上，不需要服务器：
+
+- 填写中转 `Base URL`、模型名、API Key，选择仓库里的官方基线，即可在浏览器里跑同样的探针并与基线逐项对比。
+- Key 只保存在页面内存中，不写浏览器存储、不进报告、不上传；页面唯一的外部请求就是直接发给你填写的端点。
+- 官方侧不再调用 API，而是回放 `baselines/` 里已录制的官方响应（请求指纹不一致时会明确报错）。
+- 浏览器直连依赖端点的 CORS 配置：预检必须显式允许 `Authorization` 头（`Access-Control-Allow-Headers: *` 在浏览器里不覆盖 `Authorization`）。不允许时请用本地 CLI。
+- 长上下文探针在网页里默认不勾选，勾选会发送约 3.2 万 tokens 的长文本。
+
+本地预览：在仓库根目录运行 `python -m http.server`，打开 `http://localhost:8000/web/`。
+
+网页版的 JS 逻辑（`web/js/probes.js`）与 Python 探针保持同步，`tests/web/` 会用仓库基线回放并和 Python 生成的报告逐项比对。
+
 ## 它和 Veridrop 有什么不同
 
 | | Veridrop | LLM Relay Diff |

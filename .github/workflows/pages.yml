@@ -1,0 +1,70 @@
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "baselines/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build static site
+        run: |
+          set -euo pipefail
+          mkdir -p _site
+          cp -r web/. _site/
+          mkdir -p _site/baselines
+          cp -r baselines/. _site/baselines/
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("_site/baselines")
+          items = []
+          for path in sorted(root.rglob("*.json")):
+              if path.name == "index.json":
+                  continue
+              try:
+                  data = json.loads(path.read_text(encoding="utf-8"))
+              except (OSError, json.JSONDecodeError):
+                  continue
+              official = data.get("official") or {}
+              items.append(
+                  {
+                      "path": f"baselines/{path.relative_to(root).as_posix()}",
+                      "model": official.get("model"),
+                      "suite": data.get("suite"),
+                      "trials": data.get("trials"),
+                      "long_context_tokens": data.get("long_context_tokens") or [],
+                      "generated_at": data.get("generated_at"),
+                      "probes": data.get("probes") or [],
+                  }
+              )
+          (root / "index.json").write_text(
+              json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+          )
+          print(f"baseline index: {len(items)} file(s)")
+          PY
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

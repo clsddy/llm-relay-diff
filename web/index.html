@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LLM Relay Diff · 网页版</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div>
+        <h1>LLM Relay Diff <span class="tag">Web</span></h1>
+        <p class="subtitle">
+          同参数行为差分：浏览器直连中转端点，与仓库中已录制的官方基线逐项对比。
+        </p>
+      </div>
+      <a class="repo-link" href="https://github.com/clsddy/llm-relay-diff" target="_blank" rel="noreferrer">GitHub 仓库</a>
+    </header>
+
+    <main>
+      <section class="panel">
+        <h2>1. 中转端点</h2>
+        <div class="grid">
+          <label class="wide">
+            Base URL
+            <input id="relay-url" placeholder="https://tp-api.chinadatapay.com:8000/v1" spellcheck="false" autocomplete="off" />
+          </label>
+          <label>
+            模型名
+            <input id="relay-model" placeholder="deepseek-v4.1-flash-1214" spellcheck="false" autocomplete="off" />
+          </label>
+          <label>
+            API Key
+            <span class="row">
+              <input id="relay-key" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false" />
+              <button id="clear-key" type="button" class="ghost">清除</button>
+            </span>
+          </label>
+          <label>
+            超时（秒）
+            <input id="timeout" type="number" min="5" max="600" step="5" value="300" />
+          </label>
+          <label>
+            并行抽样次数
+            <input id="trials" type="number" min="1" max="50" value="6" />
+          </label>
+        </div>
+        <p class="hint">
+          Key 只保存在本页面内存中，不会写入浏览器存储，也不会出现在报告里；除直接请求你填写的端点外，页面不会发送任何数据。
+        </p>
+      </section>
+
+      <section class="panel">
+        <h2>2. 官方基线</h2>
+        <label class="wide">
+          基线文件
+          <select id="baseline-select"></select>
+        </label>
+        <p id="baseline-info" class="hint">加载中…</p>
+      </section>
+
+      <section class="panel">
+        <h2>3. 探针</h2>
+        <div id="probe-list" class="probe-list"></div>
+        <p id="long-context-warning" class="hint warn hidden">
+          长上下文探针会向端点发送约 3.2 万 tokens 的长文本，可能产生明显费用。
+        </p>
+      </section>
+
+      <section class="panel actions">
+        <button id="run" type="button" class="primary">开始对比</button>
+        <button id="download" type="button" class="ghost" disabled>下载 JSON 报告</button>
+        <div id="status" class="status" role="status"></div>
+      </section>
+
+      <section id="report" class="report"></section>
+    </main>
+
+    <footer class="site-footer">
+      <p>
+        GitHub Pages 是静态站点：本页直接在浏览器里请求你填写的端点，不经过任何服务器。若端点不允许浏览器跨域
+        （CORS 预检未显式允许 <code>Authorization</code>），请改用本地 CLI。
+      </p>
+      <p>工具以 MIT 协议开源 · <a href="https://github.com/clsddy/llm-relay-diff" target="_blank" rel="noreferrer">clsddy/llm-relay-diff</a></p>
+    </footer>
+
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>
