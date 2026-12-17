@@ -241,12 +241,20 @@ def validate_baseline(data: Any) -> dict[str, Any]:
             f"基线 schema_version={data.get('schema_version')!r} 不受支持"
             f"（当前支持 {BASELINE_SCHEMA_VERSION}）"
         )
-    if not isinstance(data.get("traces"), dict) or not data.get("traces"):
+    traces = data.get("traces")
+    if not isinstance(traces, dict) or not traces:
         raise ValueError("基线文件缺少 traces")
     if data.get("suite") not in ("quick", "standard", "full"):
         raise ValueError(f"基线 suite 非法: {data.get('suite')!r}")
-    if not isinstance(data.get("official"), dict) or not data["official"].get("model"):
+    official = data.get("official")
+    if (
+        not isinstance(official, dict)
+        or not isinstance(official.get("model"), str)
+        or not official.get("model")
+    ):
         raise ValueError("基线文件缺少 official.model")
+    if "key_masked" in official:
+        raise ValueError("基线文件不应包含官方 key（请重新生成不含 key_masked 的基线）")
     trials = data.get("trials")
     if not isinstance(trials, int) or isinstance(trials, bool) or not 1 <= trials <= 50:
         raise ValueError(f"基线 trials 非法: {trials!r}")
@@ -257,4 +265,53 @@ def validate_baseline(data: Any) -> dict[str, Any]:
         isinstance(t, int) and not isinstance(t, bool) and t >= 200 for t in tokens
     ):
         raise ValueError("基线 long_context_tokens 非法")
+    timeout = data.get("timeout")
+    if timeout is not None and (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or float(timeout) <= 0
+    ):
+        raise ValueError(f"基线 timeout 非法: {timeout!r}")
+    retries = data.get("retries")
+    if retries is not None and (
+        not isinstance(retries, int) or isinstance(retries, bool) or not 0 <= retries <= 10
+    ):
+        raise ValueError(f"基线 retries 非法: {retries!r}")
+    tool_version = data.get("tool_version")
+    if tool_version is not None and not isinstance(tool_version, str):
+        raise ValueError("基线 tool_version 非法")
+
+    probes = data.get("probes")
+    if probes is not None:
+        if (
+            not isinstance(probes, list)
+            or not all(isinstance(name, str) and name for name in probes)
+            or len(probes) != len(set(probes))
+        ):
+            raise ValueError("基线 probes 非法")
+        if list(probes) != list(traces.keys()):
+            raise ValueError("基线 probes 与 traces 的探针列表不一致")
+
+    allowed_kinds = {"chat", "chat_error", "stream", "stream_error"}
+    for name, entries in traces.items():
+        if not isinstance(name, str) or not name:
+            raise ValueError("基线 traces 的探针名非法")
+        if not isinstance(entries, list) or not entries:
+            raise ValueError(f"基线 {name} 的响应记录必须是非空列表")
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                raise ValueError(f"基线 {name}[{index}] 记录不是对象")
+            kind = entry.get("kind")
+            if kind not in allowed_kinds:
+                raise ValueError(f"基线 {name}[{index}] kind 非法: {kind!r}")
+            fingerprint = entry.get("request_fingerprint")
+            if not isinstance(fingerprint, str) or not fingerprint:
+                raise ValueError(f"基线 {name}[{index}] 缺少 request_fingerprint")
+            if kind == "chat" and not isinstance(entry.get("body"), dict):
+                raise ValueError(f"基线 {name}[{index}] chat 记录缺少 body")
+            if kind in ("chat_error", "stream_error"):
+                if not isinstance(entry.get("status_code"), int) or isinstance(
+                    entry.get("status_code"), bool
+                ):
+                    raise ValueError(f"基线 {name}[{index}] 错误记录缺少 status_code")
     return data

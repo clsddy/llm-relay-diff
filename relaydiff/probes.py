@@ -1050,6 +1050,17 @@ PROBE_TITLES = {
     "long_context": "长上下文检索",
 }
 
+PROBE_WEIGHTS = {
+    "basic_parity": 15.0,
+    "token_scaling": 15.0,
+    "structured_output": 15.0,
+    "tool_calling": 10.0,
+    "parallel_tool_calls": 20.0,
+    "agent_loop": 10.0,
+    "stream_consistency": 10.0,
+    "long_context": 20.0,
+}
+
 QUICK_SUITE = ["basic_parity", "token_scaling", "tool_calling", "parallel_tool_calls"]
 STANDARD_SUITE = [
     "basic_parity",

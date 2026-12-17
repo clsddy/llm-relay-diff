@@ -10,6 +10,7 @@ from .models import ProbeComparison, RunReport, SideOutcome
 from .probes import (
     FULL_SUITE,
     PROBE_TITLES,
+    PROBE_WEIGHTS,
     PROBES,
     QUICK_SUITE,
     STANDARD_SUITE,
@@ -55,20 +56,62 @@ def run_suite(
         if progress:
             progress(idx, total_probes, name)
         fn = PROBES[name]
-        try:
-            # Recording/Replay clients need to know which probe is about to run.
-            for client in (ctx.official, ctx.relay):
-                starter = getattr(client, "start_probe", None)
-                if callable(starter):
+        weight = PROBE_WEIGHTS.get(name, 10.0)
+        title = PROBE_TITLES.get(name, name)
+
+        # Recording/Replay clients need to know which probe is about to run. Keep
+        # initialization failures separate from probe-body failures so a broken
+        # baseline is never confused with a normal probe error or relay pass.
+        pre_error: tuple[str, Exception] | None = None
+        for side, client in (("official", ctx.official), ("relay", ctx.relay)):
+            starter = getattr(client, "start_probe", None)
+            if callable(starter):
+                try:
                     starter(name)
+                except Exception as exc:  # noqa: BLE001
+                    pre_error = (side, exc)
+                    break
+        if pre_error is not None:
+            side, exc = pre_error
+            if side == "official":
+                official = SideOutcome(
+                    status="error",
+                    summary=f"基线/探针初始化失败: {exc}",
+                    error=str(exc),
+                )
+                relay = SideOutcome(status="skipped", summary="未执行")
+                verdict = "baseline_error"
+                note = f"官方/基线侧初始化失败，未调用中转: {exc}"
+            else:
+                official = SideOutcome(status="skipped", summary="未执行")
+                relay = SideOutcome(
+                    status="error", summary=f"中转初始化失败: {exc}", error=str(exc)
+                )
+                verdict = "relay_error"
+                note = f"中转侧初始化失败: {exc}"
+            results.append(
+                ProbeComparison(
+                    name=name,
+                    title=title,
+                    weight=weight,
+                    official=official,
+                    relay=relay,
+                    verdict=verdict,
+                    note=note,
+                    checks=[],
+                )
+            )
+            continue
+
+        try:
             comparison = fn(ctx)
         except Exception as exc:  # noqa: BLE001
             comparison = ProbeComparison(
                 name=name,
-                title=PROBE_TITLES.get(name, name),
-                weight=10.0,
+                title=title,
+                weight=weight,
                 official=SideOutcome(status="error", summary=f"探针异常: {exc}", error=str(exc)),
-                relay=SideOutcome(status="pass", summary="未执行"),
+                relay=SideOutcome(status="skipped", summary="未执行"),
                 verdict="probe_error",
                 note=f"探针内部异常: {exc}",
                 checks=[],

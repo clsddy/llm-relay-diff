@@ -100,10 +100,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_official_args(baseline)
     baseline.add_argument(
-        "--output",
-        "-o",
+        "--baseline-out",
         default="",
-        help="基线输出路径（默认 baselines/<模型>/<suite>[-<档位>].json）",
+        help="基线 JSON 输出路径（默认 baselines/<模型>/<suite>[-<档位>].json）",
     )
 
     compare = sub.add_parser(
@@ -201,6 +200,8 @@ def _resolve_official(args: argparse.Namespace) -> tuple[str, str, int, list[int
     if not official_model:
         raise SystemExit("缺少 --official-model（或使用 --preset deepseek）")
     _validate_url(official_url, "--official-url", bool(args.allow_insecure_http))
+    if args.timeout <= 0:
+        raise SystemExit("--timeout 必须大于 0")
     if not 1 <= int(args.trials) <= 50:
         raise SystemExit("--trials 必须在 1 到 50 之间")
     trials = int(args.trials)
@@ -332,7 +333,7 @@ def _cmd_baseline(args: argparse.Namespace) -> int:
         official_meta={
             "base_url": official_url,
             "model": official_model,
-            "key_masked": mask_key(official_key),
+            "key_masked": "(redacted)",
         },
         relay_meta={"base_url": "(baseline-mode)", "model": "(none)", "key_masked": "(none)"},
     )
@@ -345,12 +346,18 @@ def _cmd_baseline(args: argparse.Namespace) -> int:
         return 1
 
     traces = recorder.export()
+    expected_probes = [r.name for r in report.results]
+    missing = [name for name in expected_probes if not traces.get(name)]
+    if missing:
+        print(f"官方基线录制不完整，缺少响应记录: {', '.join(missing)}", file=sys.stderr)
+        return 1
+
+    # Deliberately omit any key material (even a partial mask) from public baselines.
     document = build_baseline_file(
         traces=traces,
         official_meta={
             "base_url": official_url,
             "model": official_model,
-            "key_masked": mask_key(official_key),
         },
         suite=args.suite,
         trials=trials,
@@ -362,7 +369,7 @@ def _cmd_baseline(args: argparse.Namespace) -> int:
     )
     document = redact_data(document, [official_key])
 
-    out = args.output or _default_baseline_path(official_model, args.suite, tokens)
+    out = args.baseline_out or _default_baseline_path(official_model, args.suite, tokens)
     _write_text(out, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
     count = sum(len(v) for v in traces.values())
     print(f"官方基线已写入: {Path(out).resolve()}")
@@ -377,16 +384,41 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         raise SystemExit(str(exc)) from exc
 
     _validate_url(args.relay_url, "--relay-url", bool(args.allow_insecure_http))
-    timeout = float(
-        args.timeout
-        if args.timeout is not None
-        else (baseline.get("timeout") or 180.0)
+    try:
+        timeout = float(
+            args.timeout
+            if args.timeout is not None
+            else (baseline.get("timeout") if baseline.get("timeout") is not None else 180.0)
+        )
+        retries = int(
+            args.retries
+            if args.retries is not None
+            else (baseline.get("retries") if baseline.get("retries") is not None else 1)
+        )
+    except (TypeError, ValueError) as exc:
+        raise SystemExit(f"基线文件中的 timeout/retries 非法: {exc}") from exc
+    if args.timeout is not None and args.timeout <= 0:
+        raise SystemExit("--timeout 必须大于 0")
+    if not 0 <= retries <= 10:
+        raise SystemExit("重试次数必须在 0 到 10 之间")
+
+    tokens = list(baseline.get("long_context_tokens") or [])
+    suite = str(baseline["suite"])
+    trials = int(baseline["trials"])
+    baseline_tool_version = baseline.get("tool_version")
+    print(
+        f"使用基线: {Path(args.baseline).resolve()} | suite={suite} | trials={trials} | "
+        f"long_context_tokens={tokens or '无'} | timeout={timeout:g}s | retries={retries}",
+        file=sys.stderr,
     )
-    retries = int(
-        args.retries
-        if args.retries is not None
-        else (baseline.get("retries") if baseline.get("retries") is not None else 1)
-    )
+    if baseline_tool_version and baseline_tool_version != __version__:
+        print(
+            f"警告: 基线由 relay-diff {baseline_tool_version} 生成，当前版本是 {__version__}；"
+            "如果请求指纹不匹配，请重新生成基线。",
+            file=sys.stderr,
+        )
+    _warn_long_context(tokens, "中转端点")
+
     relay_key = _resolve_key(args.relay_key_file, args.relay_key_env, "中转")
     relay_client = ChatClient(args.relay_url, relay_key, timeout=timeout, retries=retries)
 
@@ -398,20 +430,20 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         relay=relay_client,
         official_model=official_model,
         relay_model=args.relay_model,
-        trials=int(baseline["trials"]),
-        long_context_tokens=list(baseline.get("long_context_tokens") or []),
+        trials=trials,
+        long_context_tokens=tokens,
         timeout=timeout,
     )
     report = run_suite(
         ctx,
-        suite=str(baseline["suite"]),
+        suite=suite,
         progress=_progress,
         official_meta={
             "base_url": official.get("base_url", ""),
             "model": official_model,
-            "key_masked": official.get("key_masked", "(redacted)"),
+            "key_masked": "(redacted)",
             "baseline_generated_at": baseline.get("generated_at"),
-            "baseline_tool_version": baseline.get("tool_version"),
+            "baseline_tool_version": baseline_tool_version,
             "baseline_file": str(Path(args.baseline).resolve()),
         },
         relay_meta={

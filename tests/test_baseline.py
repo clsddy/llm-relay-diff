@@ -153,10 +153,14 @@ class BaselineClientTests(unittest.TestCase):
             client.chat_stream({})
 
     def test_baseline_file_roundtrip_and_validation(self):
-        traces = {"basic_parity": [{"kind": "chat", "request_fingerprint": "abc"}]}
+        traces = {
+            "basic_parity": [
+                {"kind": "chat", "request_fingerprint": "abc", "body": make_resp("pong")}
+            ]
+        }
         doc = build_baseline_file(
             traces=traces,
-            official_meta={"base_url": "https://api.deepseek.com/v1", "model": "deepseek-flash", "key_masked": "sk-…f6"},
+            official_meta={"base_url": "https://api.deepseek.com/v1", "model": "deepseek-flash"},
             suite="quick",
             trials=2,
             long_context_tokens=[2000],
@@ -188,6 +192,41 @@ class BaselineClientTests(unittest.TestCase):
             validate_baseline({**doc, "long_context_tokens": [10]})
         with self.assertRaises(ValueError):
             validate_baseline({**doc, "official": {}})
+        with self.assertRaises(ValueError):
+            validate_baseline(
+                {
+                    **doc,
+                    "official": {**doc["official"], "key_masked": "sk-…f6"},
+                }
+            )
+        with self.assertRaises(ValueError):
+            validate_baseline({**doc, "timeout": "abc"})
+        with self.assertRaises(ValueError):
+            validate_baseline({**doc, "timeout": 0})
+        with self.assertRaises(ValueError):
+            validate_baseline({**doc, "retries": -1})
+        with self.assertRaises(ValueError):
+            validate_baseline({**doc, "probes": ["other"]})
+        with self.assertRaises(ValueError):
+            validate_baseline({**doc, "probes": list(traces), "traces": {"basic_parity": []}})
+        with self.assertRaises(ValueError):
+            validate_baseline(
+                {
+                    **doc,
+                    "traces": {"basic_parity": [{"kind": "chat", "request_fingerprint": "abc"}]},
+                }
+            )
+        with self.assertRaises(ValueError):
+            validate_baseline(
+                {
+                    **doc,
+                    "traces": {
+                        "basic_parity": [
+                            {"kind": "stream_error", "request_fingerprint": "abc", "status_code": "400"}
+                        ]
+                    },
+                }
+            )
 
 
 class FakeServer:
@@ -255,8 +294,10 @@ class RepoBaselineTests(unittest.TestCase):
             self.assertIn(name, data["traces"])
             self.assertTrue(data["traces"][name])
         text = path.read_text(encoding="utf-8")
+        self.assertEqual(set(data["official"]), {"base_url", "model"})
         self.assertNotIn("Authorization", text)
-        self.assertNotRegex(text, r"sk-[A-Za-z0-9]{8,}")
+        self.assertNotIn("key_masked", text)
+        self.assertNotIn("sk-", text)
 
 
 class BaselineCliTests(unittest.TestCase):
@@ -287,7 +328,7 @@ class BaselineCliTests(unittest.TestCase):
                             "quick",
                             "--trials",
                             "2",
-                            "-o",
+                            "--baseline-out",
                             str(baseline_path),
                         ]
                     )
@@ -295,7 +336,10 @@ class BaselineCliTests(unittest.TestCase):
                 self.assertTrue(baseline_path.exists())
                 baseline_text = baseline_path.read_text(encoding="utf-8")
                 self.assertNotIn(official_key, baseline_text)
+                self.assertNotIn("key_masked", baseline_text)
+                self.assertNotIn("sk-", baseline_text)
                 baseline_doc = json.loads(baseline_text)
+                self.assertEqual(baseline_doc["official"], {"base_url": "https://api.deepseek.com/v1", "model": "deepseek-flash"})
                 self.assertEqual(baseline_doc["suite"], "quick")
                 self.assertEqual(baseline_doc["trials"], 2)
                 self.assertEqual(set(baseline_doc["probes"]), {"basic_parity", "token_scaling", "tool_calling", "parallel_tool_calls"})
@@ -355,7 +399,7 @@ class BaselineCliTests(unittest.TestCase):
                             "quick",
                             "--trials",
                             "1",
-                            "-o",
+                            "--baseline-out",
                             str(baseline_path),
                         ]
                     )
@@ -381,6 +425,164 @@ class BaselineCliTests(unittest.TestCase):
                                 "m",
                             ]
                         )
+
+
+class FallbackRoundTripTests(unittest.TestCase):
+    def test_chat_400_fallback_roundtrip(self):
+        first = {
+            "model": "m",
+            "messages": [{"role": "user", "content": "json"}],
+            "response_format": {"type": "json_schema"},
+        }
+        fallback = {
+            "model": "m",
+            "messages": [{"role": "user", "content": "json"}],
+            "response_format": {"type": "json_object"},
+        }
+
+        def chat(payload):
+            if payload == first:
+                raise APIError(400, "json_schema not supported", retryable=False)
+            self.assertEqual(payload, fallback)
+            return APIResponse(body=make_resp('{"ok": true}'), latency_ms=3.0)
+
+        def invoke(client):
+            try:
+                return client.chat(first)
+            except APIError as err:
+                if err.status_code == 400:
+                    return client.chat(fallback)
+                raise
+
+        rec = RecordingClient(InnerClient(chat_fn=chat))
+        rec.start_probe("structured_output")
+        res = invoke(rec)
+        traces = rec.export()
+        self.assertEqual(
+            [entry["kind"] for entry in traces["structured_output"]],
+            ["chat_error", "chat"],
+        )
+        self.assertEqual(
+            [entry["status_code"] for entry in traces["structured_output"] if entry["kind"] == "chat_error"],
+            [400],
+        )
+
+        replay = ReplayClient(traces)
+        replay.start_probe("structured_output")
+        replayed = invoke(replay)
+        self.assertEqual(replayed.body, res.body)
+
+    def test_stream_400_fallback_roundtrip(self):
+        first = {
+            "model": "m",
+            "messages": [],
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        fallback = {"model": "m", "messages": [], "stream": True}
+        stream = StreamResponse("hello", "", "stop", usage(12, 3), 3, 5.0)
+
+        def chat_stream(payload):
+            if payload == first:
+                raise APIError(400, "stream_options not supported", retryable=False)
+            self.assertEqual(payload, fallback)
+            return stream
+
+        def invoke(client):
+            try:
+                return client.chat_stream(first)
+            except APIError as err:
+                if err.status_code == 400:
+                    return client.chat_stream(fallback)
+                raise
+
+        rec = RecordingClient(InnerClient(stream_fn=chat_stream))
+        rec.start_probe("stream_consistency")
+        res = invoke(rec)
+        traces = rec.export()
+        self.assertEqual(
+            [entry["kind"] for entry in traces["stream_consistency"]],
+            ["stream_error", "stream"],
+        )
+
+        replay = ReplayClient(traces)
+        replay.start_probe("stream_consistency")
+        replayed = invoke(replay)
+        self.assertEqual(replayed.text, res.text)
+        self.assertEqual(replayed.finish_reason, "stop")
+        self.assertEqual(replayed.usage, usage(12, 3))
+        self.assertEqual(replayed.chunks, 3)
+
+    def test_replay_error_is_not_swallowed_by_later_fallback(self):
+        first = {"model": "m", "messages": [{"role": "user", "content": "json"}], "response_format": {"type": "json_schema"}}
+        fallback = {"model": "m", "messages": [{"role": "user", "content": "json"}], "response_format": {"type": "json_object"}}
+        traces = {
+            "structured_output": [
+                {
+                    "kind": "chat_error",
+                    "request_fingerprint": request_fingerprint(first),
+                    "status_code": 400,
+                    "message": "unsupported",
+                    "retryable": False,
+                },
+                {
+                    "kind": "chat",
+                    "request_fingerprint": request_fingerprint(fallback),
+                    "status": 200,
+                    "latency_ms": 1.0,
+                    "body": make_resp('{"ok": true}'),
+                },
+            ]
+        }
+        replay = ReplayClient(traces)
+        replay.start_probe("structured_output")
+        with self.assertRaises(APIError) as ctx:
+            replay.chat(first)
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertEqual(replay.chat(fallback).body["choices"][0]["message"]["content"], '{"ok": true}')
+
+
+class RunnerInitializationTests(unittest.TestCase):
+    def test_broken_baseline_marks_probe_error_and_skips_relay(self):
+        from relaydiff.probes import ProbeContext
+        from relaydiff.runner import run_suite
+
+        relay_calls = 0
+
+        class RelayStub:
+            base_url = "https://relay.example/v1"
+
+            def chat(self, payload, timeout=None):
+                nonlocal relay_calls
+                relay_calls += 1
+                raise AssertionError("relay should not be called when baseline init fails")
+
+            def chat_stream(self, payload, timeout=None):
+                nonlocal relay_calls
+                relay_calls += 1
+                raise AssertionError("relay should not be called when baseline init fails")
+
+        ctx = ProbeContext(
+            official=ReplayClient({"basic_parity": []}),
+            relay=RelayStub(),
+            official_model="deepseek-flash",
+            relay_model="deepseek-v4.1-flash-1214",
+            trials=1,
+            long_context_tokens=[],
+            timeout=30.0,
+        )
+        report = run_suite(ctx, suite="quick")
+        self.assertTrue(report.results)
+        for result in report.results:
+            self.assertEqual(result.verdict, "baseline_error")
+            self.assertEqual(result.official.status, "error")
+            self.assertEqual(result.relay.status, "skipped")
+            self.assertEqual(result.weight, 15.0 if result.name in (
+                "basic_parity",
+                "token_scaling",
+                "structured_output",
+            ) else 10.0 if result.name == "tool_calling" else 20.0)
+        self.assertEqual(relay_calls, 0)
 
 
 if __name__ == "__main__":

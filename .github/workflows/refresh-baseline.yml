@@ -18,17 +18,25 @@ on:
         description: "长上下文档位，逗号分隔（留空则不跑，例如 32000）"
         default: "32000"
 
-permissions:
-  contents: write
+concurrency:
+  group: refresh-baseline
+  cancel-in-progress: false
 
 jobs:
   baseline:
+    # Only the default branch may run this workflow: it receives OFFICIAL_API_KEY
+    # and has permission to push the refreshed baseline back to main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
       - name: Record official baseline
         env:
           OFFICIAL_API_KEY: ${{ secrets.OFFICIAL_API_KEY }}
@@ -39,6 +47,10 @@ jobs:
           set -euo pipefail
           if [ -z "${OFFICIAL_API_KEY}" ]; then
             echo "缺少仓库 Secret OFFICIAL_API_KEY" >&2
+            exit 1
+          fi
+          if ! [[ "${INPUT_TRIALS}" =~ ^[0-9]+$ ]] || [ "${INPUT_TRIALS}" -lt 1 ] || [ "${INPUT_TRIALS}" -gt 50 ]; then
+            echo "trials 必须是 1-50 的整数" >&2
             exit 1
           fi
           ARGS=(--preset deepseek --suite "${INPUT_SUITE}" --trials "${INPUT_TRIALS}" --timeout 600)
