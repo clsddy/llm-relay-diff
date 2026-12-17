@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llm-relay-diff"
+version = "0.1.0"
+description = "Differential behavior checker: compare an LLM relay against the official API with identical probes."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "clsddy" }]
+keywords = ["llm", "relay", "deepseek", "openai-compatible", "verification", "differential-testing"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+]
+dependencies = []
+
+[project.scripts]
+relay-diff = "relaydiff.cli:main"
+
+[tool.setuptools]
+packages = ["relaydiff"]
