@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
+
+# Strip ANSI escape sequences (CSI, OSC including OSC 52 clipboard writes, etc.) and
+# other control characters that a malicious relay could embed in model output to
+# tamper with the terminal. Tab/newline/CR are normalized to spaces separately.
+_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 PROBE_STATUS_LABELS = {
     "match": "一致",
@@ -16,6 +23,14 @@ PROBE_STATUS_LABELS = {
 }
 
 
+def sanitize_text(value: Any) -> str:
+    """Remove terminal escape sequences and control characters from untrusted text."""
+    text = str(value)
+    text = _ESCAPE_RE.sub("", text)
+    text = text.replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    return _CONTROL_RE.sub("", text)
+
+
 def _short(value: Any, limit: int = 120) -> str:
     if isinstance(value, str):
         text = value
@@ -23,7 +38,7 @@ def _short(value: Any, limit: int = 120) -> str:
         text = str(value)
     else:
         text = json.dumps(value, ensure_ascii=False, sort_keys=True)
-    text = text.replace("\n", " ")
+    text = sanitize_text(text)
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
@@ -34,8 +49,14 @@ def _md_cell(value: Any, limit: int = 140) -> str:
 def render_terminal(data: dict[str, Any]) -> str:
     lines: list[str] = []
     lines.append(f"LLM Relay Diff · 官方 vs 中转 (v{data.get('tool_version', '?')})")
-    lines.append(f"官方: {data['official']['base_url']} | {data['official']['model']} | key: {data['official'].get('key_masked', '?')}")
-    lines.append(f"中转: {data['relay']['base_url']} | {data['relay']['model']} | key: {data['relay'].get('key_masked', '?')}")
+    lines.append(
+        f"官方: {_short(data['official'].get('base_url'), 200)} | "
+        f"{_short(data['official'].get('model'), 120)} | key: {data['official'].get('key_masked', '?')}"
+    )
+    lines.append(
+        f"中转: {_short(data['relay'].get('base_url'), 200)} | "
+        f"{_short(data['relay'].get('model'), 120)} | key: {data['relay'].get('key_masked', '?')}"
+    )
     score = "N/A" if data.get("parity_score") is None else f"{data['parity_score']:.0f}%"
     lines.append(
         f"套件: {data.get('suite')} | 并行抽样: {data.get('trials')} 次 | 时间: {data.get('generated_at')}"
@@ -47,11 +68,13 @@ def render_terminal(data: dict[str, Any]) -> str:
     for result in data.get("results", []):
         verdict = result.get("verdict", "")
         label = PROBE_STATUS_LABELS.get(verdict, verdict)
-        lines.append(f"[{label}] {result.get('title')} (权重 {float(result.get('weight') or 0):.0f})")
+        lines.append(
+            f"[{label}] {_short(result.get('title'), 120)} (权重 {float(result.get('weight') or 0):.0f})"
+        )
         if result.get("note"):
-            lines.append(f"    说明: {result['note']}")
-        lines.append(f"    官方: {result['official'].get('summary', '')}")
-        lines.append(f"    中转: {result['relay'].get('summary', '')}")
+            lines.append(f"    说明: {_short(result['note'], 300)}")
+        lines.append(f"    官方: {_short(result['official'].get('summary', ''), 300)}")
+        lines.append(f"    中转: {_short(result['relay'].get('summary', ''), 300)}")
         for check in result.get("checks") or []:
             mark = "OK  " if check.get("match") else "DIFF"
             lines.append(
@@ -76,10 +99,12 @@ def render_markdown(data: dict[str, Any]) -> str:
     lines.append(f"| 套件 | {data.get('suite')} |")
     lines.append(f"| 并行工具抽样次数 | {data.get('trials')} |")
     lines.append(
-        f"| 官方端点 | `{data['official']['base_url']}` · `{data['official']['model']}` · key `{data['official'].get('key_masked', '?')}` |"
+        f"| 官方端点 | `{_short(data['official'].get('base_url'), 200)}` · "
+        f"`{_short(data['official'].get('model'), 120)}` · key `{data['official'].get('key_masked', '?')}` |"
     )
     lines.append(
-        f"| 中转端点 | `{data['relay']['base_url']}` · `{data['relay']['model']}` · key `{data['relay'].get('key_masked', '?')}` |"
+        f"| 中转端点 | `{_short(data['relay'].get('base_url'), 200)}` · "
+        f"`{_short(data['relay'].get('model'), 120)}` · key `{data['relay'].get('key_masked', '?')}` |"
     )
     lines.append("")
     lines.append("## 检测项总览")
@@ -105,13 +130,15 @@ def render_markdown(data: dict[str, Any]) -> str:
         verdict = result.get("verdict", "")
         label = PROBE_STATUS_LABELS.get(verdict, verdict)
         lines.append("")
-        lines.append(f"### {result.get('title')} (`{result.get('name')}`)")
+        lines.append(
+            f"### {_short(result.get('title'), 120)} (`{_short(result.get('name'), 60)}`)"
+        )
         lines.append("")
         lines.append(f"- 结论：**{label}**")
-        lines.append(f"- 官方：{result['official'].get('summary', '')}")
-        lines.append(f"- 中转：{result['relay'].get('summary', '')}")
+        lines.append(f"- 官方：{_short(result['official'].get('summary', ''), 300)}")
+        lines.append(f"- 中转：{_short(result['relay'].get('summary', ''), 300)}")
         if result.get("note"):
-            lines.append(f"- 说明：{result['note']}")
+            lines.append(f"- 说明：{_short(result['note'], 300)}")
         checks = result.get("checks") or []
         if checks:
             lines.append("")

@@ -24,7 +24,8 @@ def build_haystack(
     """Build a filler document with needles at roughly 10%, 50%, 90% positions.
 
     Token count is approximate: each `apple` word is assumed to be about one token
-    for typical English tokenizers. The exact prompt_tokens are reported by the API.
+    for typical English tokenizers. `estimate_tokens` reports the whitespace word
+    count of the built text, while the exact prompt_tokens come from the API.
     """
     needles = list(needles or DEFAULT_NEEDLES)
     if not needles:
@@ -65,5 +66,6 @@ def evaluate_recall(text: str | None, needles: list[str] | tuple[str, ...] | Non
     return [needle for needle in (needles or DEFAULT_NEEDLES) if needle.upper() in upper]
 
 
-def estimate_tokens(target_tokens: int) -> int:
-    return max(200, int(target_tokens))
+def estimate_tokens(text: str) -> int:
+    """Rough word-count estimate of a built haystack; API prompt_tokens is authoritative."""
+    return len(str(text or "").split())

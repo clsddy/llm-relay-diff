@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -69,6 +70,29 @@ def _read_error_body(err: urllib.error.HTTPError) -> str:
     return text[:600] or str(err.reason)
 
 
+class _RejectRedirects(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect so Authorization can never be forwarded to another host.
+
+    urllib's default handler copies request headers (including Authorization) to the
+    redirect target and turns POST into GET on 301/302/303. A relay is untrusted input
+    here, so a redirect is treated as a hard error instead of being followed.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        raise APIError(
+            int(code or 0),
+            f"中转返回重定向，已拒绝以避免泄露 Authorization (Location: {str(newurl)[:200]})",
+            retryable=False,
+        )
+
+
+_OPENER = urllib.request.build_opener(_RejectRedirects())
+
+
+def _open(req: urllib.request.Request, timeout: float | None):
+    return _OPENER.open(req, timeout=timeout)
+
+
 class ChatClient:
     """Synchronous chat-completions client with SSE streaming support."""
 
@@ -100,7 +124,7 @@ class ChatClient:
         req = urllib.request.Request(
             self.endpoint, data=body, headers=self._headers(accept), method="POST"
         )
-        return urllib.request.urlopen(req, timeout=timeout or self.timeout)
+        return _open(req, timeout or self.timeout)
 
     def _with_retries(self, fn):
         last_err: APIError | None = None
@@ -127,9 +151,14 @@ class ChatClient:
                 raise APIError(
                     code,
                     _read_error_body(err),
-                    retryable=code in RETRYABLE_STATUS or code >= 500,
+                    retryable=code in RETRYABLE_STATUS,
                 ) from err
-            except (urllib.error.URLError, TimeoutError, OSError) as err:
+            except (
+                urllib.error.URLError,
+                http.client.HTTPException,
+                TimeoutError,
+                OSError,
+            ) as err:
                 raise APIError(0, str(err), retryable=True) from err
             latency_ms = (time.perf_counter() - t0) * 1000.0
             try:
@@ -160,6 +189,28 @@ class ChatClient:
             chunks = 0
             try:
                 with self._request(body_payload, timeout, "text/event-stream") as resp:
+                    status = getattr(resp, "status", 200)
+                    headers = getattr(resp, "headers", None)
+                    content_type = ""
+                    if headers is not None:
+                        content_type = str(headers.get("Content-Type") or "")
+                    if content_type and "text/event-stream" not in content_type.lower():
+                        raw = resp.read()
+                        preview = " ".join(raw.decode("utf-8", "replace").split())[:300]
+                        parsed_error = None
+                        try:
+                            parsed = json.loads(raw.decode("utf-8", "replace"))
+                            if isinstance(parsed, dict) and parsed.get("error"):
+                                parsed_error = str(parsed["error"])[:300]
+                        except (json.JSONDecodeError, UnicodeDecodeError):
+                            parsed_error = None
+                        if parsed_error:
+                            raise APIError(status, f"流式请求返回 error: {parsed_error}")
+                        raise APIError(
+                            status,
+                            "流式请求返回了非 SSE 响应 "
+                            f"(Content-Type: {content_type}): {preview!r}",
+                        )
                     for raw_line in resp:
                         line = raw_line.decode("utf-8", "replace").strip()
                         if not line or line.startswith(":"):
@@ -201,9 +252,14 @@ class ChatClient:
                 raise APIError(
                     code,
                     _read_error_body(err),
-                    retryable=code in RETRYABLE_STATUS or code >= 500,
+                    retryable=code in RETRYABLE_STATUS,
                 ) from err
-            except (urllib.error.URLError, TimeoutError, OSError) as err:
+            except (
+                urllib.error.URLError,
+                http.client.HTTPException,
+                TimeoutError,
+                OSError,
+            ) as err:
                 raise APIError(0, str(err), retryable=True) from err
             latency_ms = (time.perf_counter() - t0) * 1000.0
             return StreamResponse(

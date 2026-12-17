@@ -90,9 +90,10 @@ PowerShell 示例见 `examples/deepseek.ps1`，bash 示例见 `examples/deepseek
 
 ```text
 --suite quick|standard|full      探针套件（默认 standard）
---trials N                       并行工具调用抽样次数（默认 6）
---timeout 180                    单次请求超时秒数
---retries 1                      429/5xx/网络错误重试次数
+--trials N                       并行工具调用抽样次数，1-50（默认 6）
+--timeout 180                    单次请求超时秒数（长上下文探针也使用该超时，跑大窗口时请调大）
+--retries 1                      429/5xx/网络错误重试次数（仅重试 408/409/425/429/500/502/503/504）
+--allow-insecure-http            允许明文 http:// 发送 key（默认只允许 https，仅本机调试用）
 --long-context-tokens 32000      开启长上下文探针，可写 32000,100000
 --official-key-env NAME          官方 key 环境变量名（默认 OFFICIAL_API_KEY）
 --relay-key-env NAME             中转 key 环境变量名（默认 RELAY_API_KEY）
@@ -113,8 +114,8 @@ python -m relaydiff probes
 
 ```text
 LLM Relay Diff · 官方 vs 中转 (v0.1.0)
-官方: https://api.deepseek.com/v1 | deepseek-flash | key: sk-…94f6
-中转: https://relay.example.com/v1 | deepseek-v4.1-flash-1214 | key: sk-…2a91
+官方: https://api.deepseek.com/v1 | deepseek-flash | key: sk-…f6
+中转: https://relay.example.com/v1 | deepseek-v4.1-flash-1214 | key: sk-…91
 套件: standard | 并行抽样: 6 次 | 时间: 2026-12-17T07:23:20+00:00
 结论: 与官方行为一致 | 一致率: 100% | 可比项: 7/7
 
@@ -140,7 +141,10 @@ LLM Relay Diff · 官方 vs 中转 (v0.1.0)
 ## 安全
 
 - key 只从环境变量或 key 文件读取，不落盘到报告里。
-- 报告里的 key 只保留掩码（如 `sk-…94f6`），生成报告前会把 key 原文从所有字段中替换掉。
+- 报告里的 key 只保留掩码（如 `sk-…f6`；短 key 一律显示为 `***`），生成报告前会把 key 原文从所有字段中替换掉。
+- 默认只允许 `https://` 端点，避免 key 明文传输；明文 `http://` 必须显式加 `--allow-insecure-http`，只建议本机调试使用。
+- 拒绝所有 HTTP 重定向，避免中转站用 302 把 `Authorization` 头带到其他域名。
+- 终端和 Markdown 报告会去除模型输出里的 ANSI 转义序列和控制字符，防止不可信响应篡改终端显示或写剪贴板。
 - 报告是本地文件；如果写到公开目录，请自行检查是否包含不想公开的域名信息。
 - 不要用主 key 测不明中转站；建议单独分配、可随时轮换的 key。
 
@@ -149,7 +153,7 @@ LLM Relay Diff · 官方 vs 中转 (v0.1.0)
 - 这是**行为级差分**，不是模型权重的密码学证明。中转站可以在探针请求上路由到真模型、真实用户请求走别的模型。
 - 探针只覆盖当前模型在协议层和行为层的可见差异；同一厂商两个版本如果在这些探针上表现一致，本工具无法区分。
 - 并行工具调用是方向性信号，适合发现明显的版本/能力退化，不是版本号的绝对证明。
-- 长上下文探针的 token 数是按填充词估算的近似值，实际以 API 返回的 `prompt_tokens` 为准。
+- 长上下文探针的 token 数是按空白分词估算的近似值，实际以 API 返回的 `prompt_tokens` 为准；该探针遵循 `--timeout`，跑大窗口时请自行调大超时。
 - 不同中转站可能对 `json_schema`、`stream_options` 支持不同：工具会对两端使用相同回退逻辑，并把模式记录在报告里。
 - 结果受网络、限流、模型服务抖动影响；重要场景建议在不同时间分别运行。
 
@@ -159,7 +163,7 @@ LLM Relay Diff · 官方 vs 中转 (v0.1.0)
 python -m unittest discover -s tests -v
 ```
 
-仓库附带 GitHub Actions（`.github/workflows/tests.yml`），在 Python 3.10 / 3.11 / 3.12 上跑单元测试，不访问外网。
+仓库附带 GitHub Actions（`.github/workflows/tests.yml`），在 Ubuntu 和 Windows 上、Python 3.10 / 3.11 / 3.12 跑单元测试，不访问外网。
 
 ## License
 

@@ -23,6 +23,15 @@ class CliHelperTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             _validate_url("not-a-url", "x")
 
+    def test_http_requires_explicit_opt_in(self):
+        with self.assertRaises(SystemExit) as ctx:
+            _validate_url("http://api.example.com/v1", "x")
+        self.assertIn("--allow-insecure-http", str(ctx.exception))
+        self.assertEqual(
+            _validate_url("http://127.0.0.1:8000/v1", "x", allow_insecure=True),
+            "http://127.0.0.1:8000/v1",
+        )
+
     def test_resolve_key_file_and_env(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "key.txt"

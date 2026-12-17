@@ -46,9 +46,9 @@ class RunReport:
 def mask_key(key: str | None) -> str:
     if not key:
         return "(none)"
-    if len(key) <= 8:
+    if len(key) < 12:
         return "***"
-    return f"{key[:3]}…{key[-4:]}"
+    return f"{key[:3]}…{key[-2:]}"
 
 
 def redact_text(text: str, secrets: list[str] | tuple[str, ...]) -> str:

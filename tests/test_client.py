@@ -1,17 +1,26 @@
+import http.client
 import io
 import json
 import unittest
 import urllib.error
+import urllib.request
 from unittest import mock
 
-from relaydiff.client import APIError, ChatClient, normalize_endpoint
+from relaydiff.client import APIError, ChatClient, _RejectRedirects, normalize_endpoint
 
 
 class FakeResponse:
-    def __init__(self, body: bytes, status: int = 200, lines: list[bytes] | None = None):
+    def __init__(
+        self,
+        body: bytes,
+        status: int = 200,
+        lines: list[bytes] | None = None,
+        headers: dict[str, str] | None = None,
+    ):
         self._body = body
         self.status = status
         self._lines = lines or []
+        self.headers = headers
 
     def read(self):
         return self._body
@@ -66,7 +75,7 @@ class ClientTests(unittest.TestCase):
             captured["timeout"] = timeout
             return fake
 
-        with mock.patch("relaydiff.client.urllib.request.urlopen", side_effect=fake_urlopen):
+        with mock.patch("relaydiff.client._open", side_effect=fake_urlopen):
             res = client.chat({"model": "deepseek-flash", "messages": []}, timeout=5)
 
         self.assertEqual(res.body, body)
@@ -77,9 +86,7 @@ class ClientTests(unittest.TestCase):
 
     def test_http_error_not_retried_on_401(self):
         client = ChatClient("https://api.deepseek.com/v1", "sk-test-secret", retries=2, retry_backoff=0)
-        with mock.patch(
-            "relaydiff.client.urllib.request.urlopen", side_effect=http_error(401)
-        ) as mocked:
+        with mock.patch("relaydiff.client._open", side_effect=http_error(401)) as mocked:
             with self.assertRaises(APIError) as ctx:
                 client.chat({"model": "x", "messages": []})
             self.assertEqual(ctx.exception.status_code, 401)
@@ -89,16 +96,58 @@ class ClientTests(unittest.TestCase):
         client = ChatClient("https://api.deepseek.com/v1", "sk-test-secret", retries=1, retry_backoff=0)
         ok = FakeResponse(json.dumps({"choices": []}).encode())
         with mock.patch(
-            "relaydiff.client.urllib.request.urlopen", side_effect=[http_error(500), ok]
+            "relaydiff.client._open", side_effect=[http_error(500), ok]
         ) as mocked:
             res = client.chat({"model": "x", "messages": []})
             self.assertEqual(res.status, 200)
             self.assertEqual(mocked.call_count, 2)
 
+    def test_http_error_501_not_retried(self):
+        client = ChatClient("https://api.deepseek.com/v1", "sk-test-secret", retries=2, retry_backoff=0)
+        with mock.patch("relaydiff.client._open", side_effect=http_error(501)) as mocked:
+            with self.assertRaises(APIError) as ctx:
+                client.chat({"model": "x", "messages": []})
+            self.assertEqual(ctx.exception.status_code, 501)
+            self.assertEqual(mocked.call_count, 1)
+
+    def test_incomplete_read_is_retryable(self):
+        client = ChatClient("https://api.deepseek.com/v1", "sk-test-secret", retries=1, retry_backoff=0)
+        ok = FakeResponse(json.dumps({"choices": []}).encode())
+        with mock.patch(
+            "relaydiff.client._open",
+            side_effect=[http.client.IncompleteRead(b"partial"), ok],
+        ) as mocked:
+            res = client.chat({"model": "x", "messages": []})
+            self.assertEqual(res.status, 200)
+            self.assertEqual(mocked.call_count, 2)
+
+    def test_incomplete_read_gives_up_as_api_error(self):
+        client = ChatClient("https://api.deepseek.com/v1", "sk-test-secret", retries=0)
+        with mock.patch(
+            "relaydiff.client._open", side_effect=http.client.IncompleteRead(b"partial")
+        ):
+            with self.assertRaises(APIError) as ctx:
+                client.chat({"model": "x", "messages": []})
+            self.assertTrue(ctx.exception.retryable)
+
+    def test_redirect_handler_rejects_and_does_not_forward_auth(self):
+        req = urllib.request.Request(
+            "https://relay.example/v1/chat/completions",
+            data=b"{}",
+            headers={"Authorization": "Bearer sk-test-secret"},
+        )
+        with self.assertRaises(APIError) as ctx:
+            _RejectRedirects().redirect_request(
+                req, None, 302, "Found", {}, "https://evil.example/steal"
+            )
+        self.assertEqual(ctx.exception.status_code, 302)
+        self.assertFalse(ctx.exception.retryable)
+        self.assertIn("重定向", str(ctx.exception))
+
     def test_chat_error_inside_200_response(self):
         client = ChatClient("https://api.deepseek.com/v1", "sk-test-secret", retries=0)
         fake = FakeResponse(json.dumps({"error": {"message": "invalid token"}}).encode())
-        with mock.patch("relaydiff.client.urllib.request.urlopen", return_value=fake):
+        with mock.patch("relaydiff.client._open", return_value=fake):
             with self.assertRaises(APIError) as ctx:
                 client.chat({"model": "x", "messages": []})
             self.assertEqual(ctx.exception.status_code, 200)
@@ -113,14 +162,31 @@ class ClientTests(unittest.TestCase):
             b'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}}\n',
             b'data: [DONE]\n',
         ]
-        fake = FakeResponse(b"", lines=lines)
-        with mock.patch("relaydiff.client.urllib.request.urlopen", return_value=fake):
+        fake = FakeResponse(b"", lines=lines, headers={"Content-Type": "text/event-stream; charset=utf-8"})
+        with mock.patch("relaydiff.client._open", return_value=fake):
             res = client.chat_stream({"model": "x", "messages": []})
         self.assertEqual(res.text, "hello")
         self.assertEqual(res.reasoning, "think ")
         self.assertEqual(res.finish_reason, "stop")
         self.assertEqual(res.usage["prompt_tokens"], 5)
         self.assertEqual(res.chunks, 4)
+
+    def test_stream_non_sse_json_error_raises(self):
+        client = ChatClient("https://api.deepseek.com/v1", "sk-test-secret", retries=0)
+        body = json.dumps({"error": {"message": "stream not supported"}}).encode()
+        fake = FakeResponse(body, headers={"Content-Type": "application/json"})
+        with mock.patch("relaydiff.client._open", return_value=fake):
+            with self.assertRaises(APIError) as ctx:
+                client.chat_stream({"model": "x", "messages": []})
+            self.assertIn("stream not supported", str(ctx.exception))
+
+    def test_stream_non_sse_html_raises(self):
+        client = ChatClient("https://api.deepseek.com/v1", "sk-test-secret", retries=0)
+        fake = FakeResponse(b"<html>gateway error</html>", headers={"Content-Type": "text/html"})
+        with mock.patch("relaydiff.client._open", return_value=fake):
+            with self.assertRaises(APIError) as ctx:
+                client.chat_stream({"model": "x", "messages": []})
+            self.assertIn("非 SSE", str(ctx.exception))
 
 
 if __name__ == "__main__":

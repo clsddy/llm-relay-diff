@@ -52,7 +52,17 @@ def _build_parser() -> argparse.ArgumentParser:
         default="standard",
         help="探针套件：quick / standard / full（默认 standard；full 默认开启 32k 长上下文）",
     )
-    run.add_argument("--trials", type=int, default=6, help="并行工具调用抽样次数（默认 6）")
+    run.add_argument(
+        "--trials",
+        type=int,
+        default=6,
+        help="并行工具调用抽样次数，1-50（默认 6；每次抽样都会产生一次付费请求）",
+    )
+    run.add_argument(
+        "--allow-insecure-http",
+        action="store_true",
+        help="允许用明文 http:// 发送 key（默认只允许 https；仅在本机调试时使用）",
+    )
     run.add_argument("--timeout", type=float, default=180.0, help="单次请求超时秒数（默认 180）")
     run.add_argument("--retries", type=int, default=1, help="可重试错误的重试次数（默认 1）")
     run.add_argument(
@@ -91,10 +101,15 @@ def _parse_tokens(raw: str) -> list[int]:
     return out
 
 
-def _validate_url(url: str, label: str) -> str:
+def _validate_url(url: str, label: str, allow_insecure: bool = False) -> str:
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise SystemExit(f"{label} 不是合法的 http(s) 地址: {url!r}")
+    if parsed.scheme == "http" and not allow_insecure:
+        raise SystemExit(
+            f"{label} 使用了明文 http，会以明文发送 API key；请改用 https，"
+            "或确认只是本机调试后加 --allow-insecure-http"
+        )
     return url
 
 
@@ -131,18 +146,21 @@ def _cmd_run(args: argparse.Namespace) -> int:
         raise SystemExit("缺少 --official-url（或使用 --preset deepseek）")
     if not official_model:
         raise SystemExit("缺少 --official-model（或使用 --preset deepseek）")
-    _validate_url(official_url, "--official-url")
-    _validate_url(args.relay_url, "--relay-url")
+    allow_insecure = bool(args.allow_insecure_http)
+    _validate_url(official_url, "--official-url", allow_insecure)
+    _validate_url(args.relay_url, "--relay-url", allow_insecure)
 
-    trials = max(1, int(args.trials))
+    if not 1 <= int(args.trials) <= 50:
+        raise SystemExit("--trials 必须在 1 到 50 之间")
+    trials = int(args.trials)
     tokens = _parse_tokens(args.long_context_tokens)
     if args.suite == "full" and not tokens:
         tokens = list(DEFAULT_LONG_CONTEXT_TOKENS)
     if tokens:
         print(
-            "注意: 长上下文探针会向两个端点发送长文本（"
-            + ", ".join(f"{t} 约" for t in tokens)
-            + " tokens/次），可能产生明显费用。",
+            "注意: 长上下文探针会向两个端点发送长文本（约 "
+            + ", ".join(str(t) for t in tokens)
+            + " tokens/次，使用 --timeout 超时），可能产生明显费用。",
             file=sys.stderr,
         )
 

@@ -4,6 +4,7 @@ import unittest
 from relaydiff.client import APIResponse, StreamResponse
 from relaydiff.probes import (
     ProbeContext,
+    models_match,
     probe_agent_loop,
     probe_basic,
     probe_long_context,
@@ -207,6 +208,54 @@ class ParallelToolTests(unittest.TestCase):
         cmp = probe_parallel_tool_calls(ctx)
         self.assertEqual(cmp.verdict, "degraded")
 
+    def test_parallel_token_pairing(self):
+        def make(tokens_for_city):
+            def handler(payload):
+                city = next(
+                    c for c in ("Beijing", "Shanghai", "Shenzhen", "Chengdu", "Hangzhou", "Wuhan")
+                    if c in payload["messages"][-1]["content"]
+                )
+                return make_resp(
+                    "",
+                    finish="tool_calls",
+                    prompt=tokens_for_city[city],
+                    tool_calls=[
+                        tc("get_weather", {"city": city}, "call_w"),
+                        tc("get_time", {"city": city}, "call_t"),
+                    ],
+                )
+
+            return handler
+
+        off = FakeClient(
+            make({"Beijing": 363, "Shanghai": 364, "Shenzhen": 365, "Chengdu": 366, "Hangzhou": 367, "Wuhan": 368})
+        )
+        rel = FakeClient(
+            make({"Beijing": 363, "Shanghai": 364, "Shenzhen": 365, "Chengdu": 366, "Hangzhou": 367, "Wuhan": 368})
+        )
+        ctx = ProbeContext(off, rel, "a", "b", trials=6)
+        self.assertEqual(probe_parallel_tool_calls(ctx).verdict, "match")
+
+        swapped = FakeClient(
+            make({"Beijing": 364, "Shanghai": 363, "Shenzhen": 365, "Chengdu": 366, "Hangzhou": 367, "Wuhan": 368})
+        )
+        ctx2 = ProbeContext(FakeClient(off.handler), swapped, "a", "b", trials=6)
+        cmp = probe_parallel_tool_calls(ctx2)
+        self.assertEqual(cmp.verdict, "mismatch")
+        self.assertTrue(any("逐次 prompt_tokens" in c["name"] and not c["match"] for c in cmp.checks))
+
+
+class ModelMatchTests(unittest.TestCase):
+    def test_exact_and_provider_prefix(self):
+        self.assertTrue(models_match("deepseek-flash", "deepseek-flash"))
+        self.assertTrue(models_match("deepseek-flash", "deepseek/deepseek-flash"))
+        self.assertTrue(models_match("deepseek_v4.1-flash", "deepseek-v4.1-flash"))
+
+    def test_prefix_shortening_rejected(self):
+        self.assertFalse(models_match("deepseek-v4.1-flash-1214", "deepseek-v4.1-flash"))
+        self.assertFalse(models_match("deepseek-flash", "deepseek"))
+        self.assertFalse(models_match("deepseek-flash", ""))
+
 
 class AgentLoopTests(unittest.TestCase):
     def test_agent_loop_match(self):
@@ -261,6 +310,23 @@ class StreamTests(unittest.TestCase):
         cmp = probe_stream_consistency(ctx)
         self.assertEqual(cmp.verdict, "match")
         self.assertFalse(cmp.official.checks["stream_options_supported"])
+
+    def test_missing_finish_reason_is_difference(self):
+        def official_handler(payload):
+            if payload.get("stream"):
+                return StreamResponse("check", "", "stop", usage(20, 5), 2, 5.0)
+            return make_resp("check", prompt=20, completion=5)
+
+        def relay_handler(payload):
+            if payload.get("stream"):
+                return StreamResponse("check", "", None, usage(20, 5), 2, 5.0)
+            return make_resp("check", prompt=20, completion=5)
+
+        ctx = ProbeContext(FakeClient(official_handler), FakeClient(relay_handler), "a", "b")
+        cmp = probe_stream_consistency(ctx)
+        self.assertEqual(cmp.official.status, "pass")
+        self.assertEqual(cmp.relay.status, "fail")
+        self.assertEqual(cmp.verdict, "degraded")
 
 
 class LongContextTests(unittest.TestCase):

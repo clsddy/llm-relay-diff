@@ -125,9 +125,22 @@ def models_match(requested: str, returned: str) -> bool:
     b = str(returned).strip().lower().removeprefix("models/").replace(".", "-").replace("_", "-")
     if a == b:
         return True
+    # Allow provider-prefixed names (e.g. "deepseek/deepseek-flash" vs "deepseek-flash"),
+    # but require an exact match after normalization: no prefix shortening, so a
+    # relay cannot claim "deepseek-v4.1-flash-1214" while returning "deepseek-v4.1-flash".
     a_short = a.split("/")[-1]
     b_short = b.split("/")[-1]
-    return a_short == b_short or a_short.startswith(b_short) or b_short.startswith(a_short)
+    return a_short == b_short
+
+
+def _paired_tokens_match(official_values: list[Any], relay_values: list[Any]) -> bool:
+    """Compare token counts position by position (trials/cities are paired in order)."""
+    if not official_values or not relay_values or len(official_values) != len(relay_values):
+        return False
+    return all(
+        a is not None and b is not None and a == b
+        for a, b in zip(official_values, relay_values)
+    )
 
 
 def _safe(fn: Callable[[Any, str], SideOutcome], client: Any, model: str) -> SideOutcome:
@@ -692,10 +705,10 @@ def probe_parallel_tool_calls(ctx: ProbeContext) -> ProbeComparison:
         rpts = relay.checks.get("prompt_tokens") or []
         _add_check(
             checks,
-            "prompt_tokens 集合一致",
-            sorted(set(opts)),
-            sorted(set(rpts)),
-            bool(opts) and set(opts) == set(rpts),
+            "逐次 prompt_tokens 一致",
+            opts,
+            rpts,
+            _paired_tokens_match(opts, rpts),
         )
     note = f"抽样 {n_trials} 次，指令相同、城市轮换"
     return make_comparison(name, title, weight, official, relay, checks, note=note)
@@ -807,14 +820,14 @@ def probe_agent_loop(ctx: ProbeContext) -> ProbeComparison:
 
     checks: list[dict[str, Any]] = []
     if official.status != "error" and relay.status != "error":
-        opts = [s.get("step1_prompt_tokens") for s in (official.checks.get("samples") or []) if s.get("step1_prompt_tokens") is not None]
-        rpts = [s.get("step1_prompt_tokens") for s in (relay.checks.get("samples") or []) if s.get("step1_prompt_tokens") is not None]
+        opts = [s.get("step1_prompt_tokens") for s in (official.checks.get("samples") or [])]
+        rpts = [s.get("step1_prompt_tokens") for s in (relay.checks.get("samples") or [])]
         _add_check(
             checks,
-            "第一步 prompt_tokens 集合一致",
-            sorted(set(opts)),
-            sorted(set(rpts)),
-            bool(opts) and set(opts) == set(rpts),
+            "逐城市第一步 prompt_tokens 一致",
+            opts,
+            rpts,
+            _paired_tokens_match(opts, rpts),
         )
     return make_comparison(name, title, weight, official, relay, checks)
 
@@ -857,9 +870,14 @@ def probe_stream_consistency(ctx: ProbeContext) -> ProbeComparison:
 
         stream_usage = normalize_usage(stream.usage)
         text_match = normalize_text(non_text) == normalize_text(stream.text) and bool(non_text.strip())
+        # Both sides must report a concrete finish_reason and they must agree; a
+        # missing finish_reason on either side is a difference, not a wildcard.
         finish_match = (
-            stream.finish_reason in (non_finish, None)
-            or non_finish in (stream.finish_reason, None)
+            isinstance(non_finish, str)
+            and bool(non_finish)
+            and isinstance(stream.finish_reason, str)
+            and bool(stream.finish_reason)
+            and stream.finish_reason == non_finish
         )
         usage_match = (
             stream_usage.get("prompt_tokens") is not None
@@ -936,7 +954,9 @@ def probe_long_context(ctx: ProbeContext) -> ProbeComparison:
         all_ok = True
         for target in tiers:
             doc, question = build_haystack(target)
-            call_timeout = max(float(ctx.timeout or 0.0), 300.0)
+            # Respect the user's --timeout (fall back to 300s only if none was set).
+            # Users running long_context should raise --timeout themselves.
+            call_timeout = float(ctx.timeout) if ctx.timeout else 300.0
             res: APIResponse = client.chat(
                 {
                     "model": model,
@@ -954,7 +974,7 @@ def probe_long_context(ctx: ProbeContext) -> ProbeComparison:
             tier_results.append(
                 {
                     "target_tokens": target,
-                    "estimated_input_tokens": estimate_tokens(target),
+                    "estimated_input_tokens": estimate_tokens(doc + " " + question),
                     "recall": len(found),
                     "needles_found": found,
                     "prompt_tokens": usage["prompt_tokens"],
