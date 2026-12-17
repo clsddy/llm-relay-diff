@@ -1,0 +1,62 @@
+name: refresh-baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "探针套件"
+        type: choice
+        default: standard
+        options:
+          - quick
+          - standard
+          - full
+      trials:
+        description: "并行工具调用抽样次数 (1-50)"
+        default: "6"
+      long_context_tokens:
+        description: "长上下文档位，逗号分隔（留空则不跑，例如 32000）"
+        default: "32000"
+
+permissions:
+  contents: write
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Record official baseline
+        env:
+          OFFICIAL_API_KEY: ${{ secrets.OFFICIAL_API_KEY }}
+          INPUT_SUITE: ${{ inputs.suite }}
+          INPUT_TRIALS: ${{ inputs.trials }}
+          INPUT_LONG_CONTEXT_TOKENS: ${{ inputs.long_context_tokens }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OFFICIAL_API_KEY}" ]; then
+            echo "缺少仓库 Secret OFFICIAL_API_KEY" >&2
+            exit 1
+          fi
+          ARGS=(--preset deepseek --suite "${INPUT_SUITE}" --trials "${INPUT_TRIALS}" --timeout 600)
+          if [ -n "${INPUT_LONG_CONTEXT_TOKENS}" ]; then
+            ARGS+=(--long-context-tokens "${INPUT_LONG_CONTEXT_TOKENS}")
+          fi
+          python -m relaydiff baseline "${ARGS[@]}"
+      - name: Commit and push baseline
+        env:
+          INPUT_SUITE: ${{ inputs.suite }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add baselines/
+          if git diff --cached --quiet; then
+            echo "基线没有变化"
+          else
+            git commit -m "chore: refresh official baseline (${INPUT_SUITE})"
+            git push
+          fi

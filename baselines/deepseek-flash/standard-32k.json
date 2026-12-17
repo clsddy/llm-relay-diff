@@ -1,0 +1,923 @@
+{
+  "schema_version": 1,
+  "kind": "llm-relay-diff-baseline",
+  "generated_at": "2026-12-17T07:37:27+00:00",
+  "tool_version": "0.1.0",
+  "official": {
+    "base_url": "https://api.deepseek.com/v1",
+    "model": "deepseek-flash",
+    "key_masked": "sk-…f6"
+  },
+  "suite": "standard",
+  "trials": 6,
+  "long_context_tokens": [
+    32000
+  ],
+  "timeout": 600.0,
+  "retries": 1,
+  "probes": [
+    "basic_parity",
+    "token_scaling",
+    "structured_output",
+    "tool_calling",
+    "parallel_tool_calls",
+    "agent_loop",
+    "stream_consistency",
+    "long_context"
+  ],
+  "traces": {
+    "basic_parity": [
+      {
+        "kind": "chat",
+        "request_fingerprint": "60930b13c6712e4d",
+        "status": 200,
+        "latency_ms": 497.477,
+        "body": {
+          "id": "e718e266-4579-4057-8a73-7466f95c2b16",
+          "object": "chat.completion",
+          "created": 1797493036,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "pong",
+                "reasoning_content": "The user wants me to reply with exactly \"pong\"."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 36,
+            "completion_tokens": 15,
+            "total_tokens": 51,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 12
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 36
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      }
+    ],
+    "token_scaling": [
+      {
+        "kind": "chat",
+        "request_fingerprint": "e50292a4d820c0ce",
+        "status": 200,
+        "latency_ms": 356.633,
+        "body": {
+          "id": "0c49251e-fe22-430f-8347-a56f1d633561",
+          "object": "chat.completion",
+          "created": 1797493036,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "ok",
+                "reasoning_content": "We need answer exactly \"ok\"."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 35,
+            "completion_tokens": 9,
+            "total_tokens": 44,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 7
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 35
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      },
+      {
+        "kind": "chat",
+        "request_fingerprint": "7dc1b39d38dfc9d5",
+        "status": 200,
+        "latency_ms": 431.881,
+        "body": {
+          "id": "3eb6518f-b84c-43db-b17b-62c81ea8d4b8",
+          "object": "chat.completion",
+          "created": 1797493037,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "ok",
+                "reasoning_content": "We need must answer exactly \"ok\". Need no more."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 119,
+            "completion_tokens": 14,
+            "total_tokens": 133,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 12
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 119
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      },
+      {
+        "kind": "chat",
+        "request_fingerprint": "0bc88b981e2b85e8",
+        "status": 200,
+        "latency_ms": 712.899,
+        "body": {
+          "id": "2ad3696f-d622-401e-983a-7ae91f220bad",
+          "object": "chat.completion",
+          "created": 1797493037,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "好的",
+                "reasoning_content": "We need answer only \"好的\". Need comply."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 35,
+            "completion_tokens": 12,
+            "total_tokens": 47,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 10
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 35
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      }
+    ],
+    "structured_output": [
+      {
+        "kind": "chat",
+        "request_fingerprint": "80bf7680b95a3194",
+        "status": 200,
+        "latency_ms": 599.29,
+        "body": {
+          "id": "7e205a1a-2f65-4f92-93da-327709186635",
+          "object": "chat.completion",
+          "created": 1797493038,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"ok\": true, \"nonce\": \"relay-diff\"}",
+                "reasoning_content": "The user wants JSON matching the schema: {\"ok\": true, \"nonce\": \"relay-diff\"}."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 107,
+            "completion_tokens": 40,
+            "total_tokens": 147,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 24
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 107
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      }
+    ],
+    "tool_calling": [
+      {
+        "kind": "chat",
+        "request_fingerprint": "803ccd9432cd5255",
+        "status": 200,
+        "latency_ms": 643.14,
+        "body": {
+          "id": "74f87040-2a66-4081-bdda-2210ccd7f46e",
+          "object": "chat.completion",
+          "created": 1797493038,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "I'll check the weather in Beijing for you.",
+                "reasoning_content": "",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_00_ET_vtvfYIqnU25idkabhUKz2679",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": "{\"city\": \"Beijing\", \"unit\": \"celsius\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 341,
+            "completion_tokens": 65,
+            "total_tokens": 406,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 213
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      }
+    ],
+    "parallel_tool_calls": [
+      {
+        "kind": "chat",
+        "request_fingerprint": "76cd0bfe3a9fea94",
+        "status": 200,
+        "latency_ms": 621.643,
+        "body": {
+          "id": "9d44a1e4-44ce-45be-bf84-ed0d568d1431",
+          "object": "chat.completion",
+          "created": 1797493039,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "",
+                "reasoning_content": "The user wants both lookups in parallel, independent calls.",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_00_2ZPVLeg07P0954cxnhhv4415",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": "{\"city\": \"Beijing\"}"
+                    }
+                  },
+                  {
+                    "index": 1,
+                    "id": "call_01_6wP4m0rlTDXnWyCZSd1s0405",
+                    "type": "function",
+                    "function": {
+                      "name": "get_time",
+                      "arguments": "{\"city\": \"Beijing\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 372,
+            "completion_tokens": 79,
+            "total_tokens": 451,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 12
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 244
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      },
+      {
+        "kind": "chat",
+        "request_fingerprint": "7f118212a867263f",
+        "status": 200,
+        "latency_ms": 710.222,
+        "body": {
+          "id": "f8493cf1-bf52-40e0-b083-03d58dcd2608",
+          "object": "chat.completion",
+          "created": 1797493040,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "",
+                "reasoning_content": "The user wants two independent lookups for Shanghai: get_weather and get_time, called in parallel in a single response.",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_00_I8508vXEmiF6uSsftftT7343",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": "{\"city\": \"Shanghai\"}"
+                    }
+                  },
+                  {
+                    "index": 1,
+                    "id": "call_01_y6qvbpc53l7IyTcTHQR05248",
+                    "type": "function",
+                    "function": {
+                      "name": "get_time",
+                      "arguments": "{\"city\": \"Shanghai\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 372,
+            "completion_tokens": 94,
+            "total_tokens": 466,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 25
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 244
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      },
+      {
+        "kind": "chat",
+        "request_fingerprint": "8f7f27e408e6a277",
+        "status": 200,
+        "latency_ms": 707.383,
+        "body": {
+          "id": "90f54f94-de5a-4c3e-ad2b-ee0975c45faf",
+          "object": "chat.completion",
+          "created": 1797493041,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "I'll make both calls now.",
+                "reasoning_content": "The user wants both get_weather and get_time for Shenzhen, called in parallel in a single response.",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_00_JCTdjjLmGIR5yYArTUtx2335",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": "{\"city\": \"Shenzhen\"}"
+                    }
+                  },
+                  {
+                    "index": 1,
+                    "id": "call_01_ENOJSp1i1bZBtpDrQbTp4258",
+                    "type": "function",
+                    "function": {
+                      "name": "get_time",
+                      "arguments": "{\"city\": \"Shenzhen\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 373,
+            "completion_tokens": 99,
+            "total_tokens": 472,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 22
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 245
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      },
+      {
+        "kind": "chat",
+        "request_fingerprint": "a4b74a8b9057cda7",
+        "status": 200,
+        "latency_ms": 646.327,
+        "body": {
+          "id": "d7d3fefc-d569-4b5a-933c-967e72052885",
+          "object": "chat.completion",
+          "created": 1797493041,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "I'll run both lookups for Chengdu in parallel.",
+                "reasoning_content": "The user wants both lookups in parallel in a single response. Both calls are independent, so I can make both in one block.",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_00_pWJeSq4Y8c98TFDOMGHa3139",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": "{\"city\": \"Chengdu\"}"
+                    }
+                  },
+                  {
+                    "index": 1,
+                    "id": "call_01_iQydGdQ6ewTFbI7HxPcS4630",
+                    "type": "function",
+                    "function": {
+                      "name": "get_time",
+                      "arguments": "{\"city\": \"Chengdu\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 373,
+            "completion_tokens": 109,
+            "total_tokens": 482,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 27
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 245
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      },
+      {
+        "kind": "chat",
+        "request_fingerprint": "e95311eec3aec379",
+        "status": 200,
+        "latency_ms": 546.641,
+        "body": {
+          "id": "66f926ba-5d22-47df-ae32-38e9dae227b5",
+          "object": "chat.completion",
+          "created": 1797493042,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "I'll make both calls in parallel.",
+                "reasoning_content": "",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_00_ET_5j2Yx6GF1VZD4mkV157k0343",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": "{\"city\": \"Hangzhou\"}"
+                    }
+                  },
+                  {
+                    "index": 1,
+                    "id": "call_01_ET_3RKJLvsiZYQvTreohcqE8201",
+                    "type": "function",
+                    "function": {
+                      "name": "get_time",
+                      "arguments": "{\"city\": \"Hangzhou\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 373,
+            "completion_tokens": 78,
+            "total_tokens": 451,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 245
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      },
+      {
+        "kind": "chat",
+        "request_fingerprint": "c6b031280324b16c",
+        "status": 200,
+        "latency_ms": 499.341,
+        "body": {
+          "id": "130a4048-dbc9-4f9f-9389-5741c6cb3c40",
+          "object": "chat.completion",
+          "created": 1797493042,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "I'll fetch both right now in parallel.",
+                "reasoning_content": "",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_00_ET_7y8zxrzGgqXCwyP667mQ4859",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": "{\"city\": \"Wuhan\"}"
+                    }
+                  },
+                  {
+                    "index": 1,
+                    "id": "call_01_ET_cl7XuuVpYLxa9GAAwpOH7397",
+                    "type": "function",
+                    "function": {
+                      "name": "get_time",
+                      "arguments": "{\"city\": \"Wuhan\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 372,
+            "completion_tokens": 77,
+            "total_tokens": 449,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 244
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      }
+    ],
+    "agent_loop": [
+      {
+        "kind": "chat",
+        "request_fingerprint": "76cd0bfe3a9fea94",
+        "status": 200,
+        "latency_ms": 638.149,
+        "body": {
+          "id": "e5253ecb-262f-4efe-bc7f-15f0ad29bc80",
+          "object": "chat.completion",
+          "created": 1797493043,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "",
+                "reasoning_content": "The user wants both calls in parallel in a single response.",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_00_czf7YVxXwy6MG1yHl8DJ4614",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": "{\"city\": \"Beijing\"}"
+                    }
+                  },
+                  {
+                    "index": 1,
+                    "id": "call_01_qqLAPkLXilxacdVDxjc44432",
+                    "type": "function",
+                    "function": {
+                      "name": "get_time",
+                      "arguments": "{\"city\": \"Beijing\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 372,
+            "completion_tokens": 79,
+            "total_tokens": 451,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 12
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 244
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      },
+      {
+        "kind": "chat",
+        "request_fingerprint": "4c2ff1137e6c38ad",
+        "status": 200,
+        "latency_ms": 547.337,
+        "body": {
+          "id": "7671b2ce-8f00-4171-8528-48e4dd0c0d2d",
+          "object": "chat.completion",
+          "created": 1797493043,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "Beijing is currently **12°C** and sunny, and the local time is **10:30**.",
+                "reasoning_content": "We need answer. Need state temp Celsius and local time. Straight."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 188,
+            "completion_tokens": 36,
+            "total_tokens": 224,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 14
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 188
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      },
+      {
+        "kind": "chat",
+        "request_fingerprint": "a4b74a8b9057cda7",
+        "status": 200,
+        "latency_ms": 1071.7,
+        "body": {
+          "id": "d1a9fabf-80ca-4b08-8c64-071ac2d82777",
+          "object": "chat.completion",
+          "created": 1797493044,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "",
+                "reasoning_content": "The user wants both calls in parallel in a single response.",
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_00_UMehcVpXm16DEeGxE0Q76242",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": "{\"city\": \"Chengdu\"}"
+                    }
+                  },
+                  {
+                    "index": 1,
+                    "id": "call_01_AunIWjOoejmCriZgCyxN5121",
+                    "type": "function",
+                    "function": {
+                      "name": "get_time",
+                      "arguments": "{\"city\": \"Chengdu\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 373,
+            "completion_tokens": 83,
+            "total_tokens": 456,
+            "prompt_tokens_details": {
+              "cached_tokens": 128
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 12
+            },
+            "prompt_cache_hit_tokens": 128,
+            "prompt_cache_miss_tokens": 245
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      },
+      {
+        "kind": "chat",
+        "request_fingerprint": "fa9cd736076a42d6",
+        "status": 200,
+        "latency_ms": 431.428,
+        "body": {
+          "id": "c575e0f8-5c6b-4699-b071-804a2254d987",
+          "object": "chat.completion",
+          "created": 1797493045,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "It is 12°C and the local time is 10:30.",
+                "reasoning_content": "We need answer concise. Need state temp 12 Celsius and local time 10:30. No extra."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 193,
+            "completion_tokens": 39,
+            "total_tokens": 232,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 22
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 193
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      }
+    ],
+    "stream_consistency": [
+      {
+        "kind": "chat",
+        "request_fingerprint": "7a021c8fc3fbd755",
+        "status": 200,
+        "latency_ms": 835.235,
+        "body": {
+          "id": "748af912-9103-499d-bd5a-36d8a808862f",
+          "object": "chat.completion",
+          "created": 1797493046,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "relay diff stream check",
+                "reasoning_content": "The user wants meError: exactly \"relay diff stream check\". I should reply with exactly that."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 38,
+            "completion_tokens": 27,
+            "total_tokens": 65,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 21
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 38
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      },
+      {
+        "kind": "stream",
+        "request_fingerprint": "96cee33c7c1fde49",
+        "text": "relay diff stream check",
+        "reasoning": "We need answer exactly phrase.",
+        "finish_reason": "stop",
+        "usage": {
+          "prompt_tokens": 38,
+          "completion_tokens": 12,
+          "total_tokens": 50,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 6
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 38
+        },
+        "chunks": 13,
+        "latency_ms": 457.496
+      }
+    ],
+    "long_context": [
+      {
+        "kind": "chat",
+        "request_fingerprint": "d99609c5b2122265",
+        "status": 200,
+        "latency_ms": 1300.155,
+        "body": {
+          "id": "c9371a3e-637a-43ac-bde9-209cbf760d1b",
+          "object": "chat.completion",
+          "created": 1797493047,
+          "model": "deepseek-flash",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "QK7M2, VX9P4, RT3W8",
+                "reasoning_content": "We need answer only codes comma separated. Need scan. First note QK7M2, second VX9P4, third RT3W8. Need ensure order. Output exactly."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 32006,
+            "completion_tokens": 56,
+            "total_tokens": 32062,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 39
+            },
+            "prompt_cache_hit_tokens": 0,
+            "prompt_cache_miss_tokens": 32006
+          },
+          "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+        }
+      }
+    ]
+  }
+}

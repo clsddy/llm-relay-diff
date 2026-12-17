@@ -56,6 +56,11 @@ def run_suite(
             progress(idx, total_probes, name)
         fn = PROBES[name]
         try:
+            # Recording/Replay clients need to know which probe is about to run.
+            for client in (ctx.official, ctx.relay):
+                starter = getattr(client, "start_probe", None)
+                if callable(starter):
+                    starter(name)
             comparison = fn(ctx)
         except Exception as exc:  # noqa: BLE001
             comparison = ProbeComparison(

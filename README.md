@@ -86,6 +86,44 @@ python -m relaydiff run \
 
 PowerShell 示例见 `examples/deepseek.ps1`，bash 示例见 `examples/deepseek.sh`。
 
+## 使用官方基线对比（推荐，省官方 token）
+
+仓库里可以保存一份**官方 API 的基线文件**（JSON，已脱敏）。以后验证任何中转站时，只需要调用中转 API，不需要重复消耗官方 token：
+
+```bash
+# 只调用中转，与仓库中的官方基线对比
+export RELAY_API_KEY="sk-中转key"
+
+python -m relaydiff compare \
+  --baseline baselines/deepseek-flash/standard-32k.json \
+  --relay-url "https://tp-api.chinadatapay.com:8000/v1" \
+  --relay-model "deepseek-v4.1-flash-1214" \
+  --output report.md \
+  --json report.json
+```
+
+基线文件只保存官方响应数据（状态、token 统计、文本/工具调用/流式结果和请求指纹），不保存请求正文和原始 key，因此可以公开提交到仓库。对比时如果探针代码或提示词和录制时不一致，会报“请求指纹不匹配”并要求重新生成基线。
+
+重新生成并上传官方基线（会消耗官方 token；32k 档约 3.2 万 prompt tokens）：
+
+```bash
+export OFFICIAL_API_KEY="sk-官方key"
+
+python -m relaydiff baseline \
+  --preset deepseek \
+  --suite standard \
+  --trials 6 \
+  --long-context-tokens 32000 \
+  --timeout 600
+
+# 默认输出到 baselines/deepseek-flash/standard-32k.json
+git add baselines/
+git commit -m "chore: refresh official baseline"
+git push
+```
+
+也可以不装本地环境，在 GitHub 仓库的 **Actions → refresh-baseline → Run workflow** 手动触发刷新；需要先在仓库 Settings → Secrets 里配置 `OFFICIAL_API_KEY`。工作流会用该 key 跑官方基线并把结果提交回仓库。
+
 ## 常用参数
 
 ```text
@@ -103,6 +141,12 @@ PowerShell 示例见 `examples/deepseek.ps1`，bash 示例见 `examples/deepseek
 --json report.json               写入完整 JSON 证据
 --fail-on-mismatch               结论为“行为不一致”或“存在退化项”时退出码为 2，方便 CI 使用
 ```
+
+命令：
+
+- `run`：实时调用官方和两端跑差分
+- `baseline`：只调用官方 API，录制基线 JSON
+- `compare`：只调用中转 API，与基线 JSON 对比（沿用基线里的 suite/trials/长上下文档位和 timeout，可用 `--timeout`/`--retries` 覆盖）
 
 运行前可以列一下探针：
 

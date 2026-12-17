@@ -5,13 +5,22 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 from . import __version__
+from .baseline import (
+    DisabledClient,
+    RecordingClient,
+    ReplayClient,
+    build_baseline_file,
+    load_baseline_file,
+)
 from .client import ChatClient
 from .models import mask_key, redact_data
 from .probes import PROBE_TITLES, ProbeContext
@@ -28,6 +37,51 @@ PRESETS: dict[str, dict[str, str]] = {
 DEFAULT_LONG_CONTEXT_TOKENS = [32000]
 
 
+def _add_official_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--preset", choices=sorted(PRESETS), help="官方端预设（目前支持 deepseek）")
+    p.add_argument("--official-url", help="官方 API base URL，例如 https://api.deepseek.com/v1")
+    p.add_argument("--official-model", help="官方模型名，例如 deepseek-flash")
+    p.add_argument("--official-key-env", default="OFFICIAL_API_KEY", help="官方 key 环境变量名（默认 OFFICIAL_API_KEY）")
+    p.add_argument("--official-key-file", help="从文件读取官方 key（优先于环境变量，避免命令行暴露 key）")
+    p.add_argument(
+        "--suite",
+        choices=["quick", "standard", "full"],
+        default="standard",
+        help="探针套件：quick / standard / full（默认 standard；full 默认开启 32k 长上下文）",
+    )
+    p.add_argument(
+        "--trials",
+        type=int,
+        default=6,
+        help="并行工具调用抽样次数，1-50（默认 6；每次抽样都会产生一次付费请求）",
+    )
+    p.add_argument(
+        "--allow-insecure-http",
+        action="store_true",
+        help="允许用明文 http:// 发送 key（默认只允许 https；仅在本机调试时使用）",
+    )
+    p.add_argument("--timeout", type=float, default=180.0, help="单次请求超时秒数（默认 180）")
+    p.add_argument("--retries", type=int, default=1, help="可重试错误的重试次数（默认 1）")
+    p.add_argument(
+        "--long-context-tokens",
+        default="",
+        help="开启长上下文探针并指定近似 token 档位，例如 32000 或 32000,100000（会产生额外费用）",
+    )
+
+
+def _add_relay_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--relay-url", required=True, help="中转站 base URL")
+    p.add_argument("--relay-model", required=True, help="中转站模型名")
+    p.add_argument("--relay-key-env", default="RELAY_API_KEY", help="中转 key 环境变量名（默认 RELAY_API_KEY）")
+    p.add_argument("--relay-key-file", help="从文件读取中转 key（优先于环境变量）")
+
+
+def _add_report_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--output", "-o", help="写入 Markdown 报告路径")
+    p.add_argument("--json", dest="json_output", help="写入 JSON 报告路径")
+    p.add_argument("--fail-on-mismatch", action="store_true", help="结论为 mismatch/degraded 时以退出码 2 结束")
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="relay-diff",
@@ -36,43 +90,49 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command")
 
-    run = sub.add_parser("run", help="运行官方 vs 中转差分检测")
-    run.add_argument("--preset", choices=sorted(PRESETS), help="官方端预设（目前支持 deepseek）")
-    run.add_argument("--official-url", help="官方 API base URL，例如 https://api.deepseek.com/v1")
-    run.add_argument("--official-model", help="官方模型名，例如 deepseek-flash")
-    run.add_argument("--relay-url", required=True, help="中转站 base URL")
-    run.add_argument("--relay-model", required=True, help="中转站模型名")
-    run.add_argument("--official-key-env", default="OFFICIAL_API_KEY", help="官方 key 环境变量名（默认 OFFICIAL_API_KEY）")
-    run.add_argument("--relay-key-env", default="RELAY_API_KEY", help="中转 key 环境变量名（默认 RELAY_API_KEY）")
-    run.add_argument("--official-key-file", help="从文件读取官方 key（优先于环境变量，避免命令行暴露 key）")
-    run.add_argument("--relay-key-file", help="从文件读取中转 key（优先于环境变量）")
-    run.add_argument(
-        "--suite",
-        choices=["quick", "standard", "full"],
-        default="standard",
-        help="探针套件：quick / standard / full（默认 standard；full 默认开启 32k 长上下文）",
+    run = sub.add_parser("run", help="运行官方 vs 中转差分检测（实时调用两端）")
+    _add_official_args(run)
+    _add_relay_args(run)
+    _add_report_args(run)
+
+    baseline = sub.add_parser(
+        "baseline", help="只调用官方 API，录制可提交到仓库的官方基线 JSON"
     )
-    run.add_argument(
-        "--trials",
-        type=int,
-        default=6,
-        help="并行工具调用抽样次数，1-50（默认 6；每次抽样都会产生一次付费请求）",
+    _add_official_args(baseline)
+    baseline.add_argument(
+        "--output",
+        "-o",
+        default="",
+        help="基线输出路径（默认 baselines/<模型>/<suite>[-<档位>].json）",
     )
-    run.add_argument(
+
+    compare = sub.add_parser(
+        "compare", help="只调用中转 API，与仓库里已保存的官方基线文件做对比"
+    )
+    compare.add_argument(
+        "--baseline",
+        required=True,
+        help="官方基线 JSON 路径，例如 baselines/deepseek-flash/standard-32k.json",
+    )
+    _add_relay_args(compare)
+    compare.add_argument(
         "--allow-insecure-http",
         action="store_true",
         help="允许用明文 http:// 发送 key（默认只允许 https；仅在本机调试时使用）",
     )
-    run.add_argument("--timeout", type=float, default=180.0, help="单次请求超时秒数（默认 180）")
-    run.add_argument("--retries", type=int, default=1, help="可重试错误的重试次数（默认 1）")
-    run.add_argument(
-        "--long-context-tokens",
-        default="",
-        help="开启长上下文探针并指定近似 token 档位，例如 32000 或 32000,100000（会产生额外费用）",
+    compare.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="单次请求超时秒数（默认沿用基线文件记录的 timeout）",
     )
-    run.add_argument("--output", "-o", help="写入 Markdown 报告路径")
-    run.add_argument("--json", dest="json_output", help="写入 JSON 报告路径")
-    run.add_argument("--fail-on-mismatch", action="store_true", help="结论为 mismatch/degraded 时以退出码 2 结束")
+    compare.add_argument(
+        "--retries",
+        type=int,
+        default=None,
+        help="可重试错误的重试次数（默认沿用基线文件记录）",
+    )
+    _add_report_args(compare)
 
     probes = sub.add_parser("probes", help="列出可用探针")
     probes.set_defaults(command="probes")
@@ -132,13 +192,7 @@ def _write_text(path: str, content: str) -> None:
     target.write_text(content, encoding="utf-8")
 
 
-def _cmd_probes() -> int:
-    for name, title in PROBE_TITLES.items():
-        print(f"{name:20s} {title}")
-    return 0
-
-
-def _cmd_run(args: argparse.Namespace) -> int:
+def _resolve_official(args: argparse.Namespace) -> tuple[str, str, int, list[int]]:
     preset = PRESETS.get(args.preset or "", {})
     official_url = args.official_url or preset.get("official_url")
     official_model = args.official_model or preset.get("official_model")
@@ -146,23 +200,76 @@ def _cmd_run(args: argparse.Namespace) -> int:
         raise SystemExit("缺少 --official-url（或使用 --preset deepseek）")
     if not official_model:
         raise SystemExit("缺少 --official-model（或使用 --preset deepseek）")
-    allow_insecure = bool(args.allow_insecure_http)
-    _validate_url(official_url, "--official-url", allow_insecure)
-    _validate_url(args.relay_url, "--relay-url", allow_insecure)
-
+    _validate_url(official_url, "--official-url", bool(args.allow_insecure_http))
     if not 1 <= int(args.trials) <= 50:
         raise SystemExit("--trials 必须在 1 到 50 之间")
     trials = int(args.trials)
     tokens = _parse_tokens(args.long_context_tokens)
     if args.suite == "full" and not tokens:
         tokens = list(DEFAULT_LONG_CONTEXT_TOKENS)
+    return official_url, official_model, trials, tokens
+
+
+def _warn_long_context(tokens: list[int], endpoints: str = "两端") -> None:
+    if not tokens:
+        return
+    print(
+        f"注意: 长上下文探针会向{endpoints}发送长文本（约 "
+        + ", ".join(str(t) for t in tokens)
+        + " tokens/次，使用 --timeout 超时），可能产生明显费用。",
+        file=sys.stderr,
+    )
+
+
+def _progress(index: int, total: int, name: str) -> None:
+    print(
+        f"[{index}/{total}] {PROBE_TITLES.get(name, name)} ({name}) ...",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+def _emit_report(args: argparse.Namespace, data: dict[str, Any]) -> int:
+    print()
+    print(render_terminal(data))
+
+    output = getattr(args, "output", "")
+    json_output = getattr(args, "json_output", "")
+    if output:
+        _write_text(output, render_markdown(data))
+        print(f"\nMarkdown 报告已写入: {Path(output).resolve()}", file=sys.stderr)
+    if json_output:
+        _write_text(json_output, json.dumps(data, ensure_ascii=False, indent=2))
+        print(f"JSON 报告已写入: {Path(json_output).resolve()}", file=sys.stderr)
+
+    if getattr(args, "fail_on_mismatch", False) and data.get("verdict") in ("mismatch", "degraded"):
+        return 2
+    return 0
+
+
+def _safe_path_part(text: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", str(text)).strip("-.")
+    return cleaned or "model"
+
+
+def _default_baseline_path(model: str, suite: str, tokens: list[int]) -> str:
+    suffix = ""
     if tokens:
-        print(
-            "注意: 长上下文探针会向两个端点发送长文本（约 "
-            + ", ".join(str(t) for t in tokens)
-            + " tokens/次，使用 --timeout 超时），可能产生明显费用。",
-            file=sys.stderr,
-        )
+        labels = [f"{t // 1000}k" if t % 1000 == 0 else str(t) for t in tokens]
+        suffix = "-" + "-".join(labels)
+    return str(Path("baselines") / _safe_path_part(model) / f"{suite}{suffix}.json")
+
+
+def _cmd_probes() -> int:
+    for name, title in PROBE_TITLES.items():
+        print(f"{name:20s} {title}")
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    official_url, official_model, trials, tokens = _resolve_official(args)
+    _validate_url(args.relay_url, "--relay-url", bool(args.allow_insecure_http))
+    _warn_long_context(tokens)
 
     official_key = _resolve_key(args.official_key_file, args.official_key_env, "官方")
     relay_key = _resolve_key(args.relay_key_file, args.relay_key_env, "中转")
@@ -182,18 +289,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         long_context_tokens=tokens,
         timeout=args.timeout,
     )
-
-    def progress(index: int, total: int, name: str) -> None:
-        print(
-            f"[{index}/{total}] {PROBE_TITLES.get(name, name)} ({name}) ...",
-            file=sys.stderr,
-            flush=True,
-        )
-
     report = run_suite(
         ctx,
         suite=args.suite,
-        progress=progress,
+        progress=_progress,
         official_meta={
             "base_url": official_url,
             "model": official_model,
@@ -207,20 +306,123 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
     data: dict[str, Any] = asdict(report)
     data = redact_data(data, [official_key, relay_key])
+    return _emit_report(args, data)
 
-    print()
-    print(render_terminal(data))
 
-    if args.output:
-        _write_text(args.output, render_markdown(data))
-        print(f"\nMarkdown 报告已写入: {Path(args.output).resolve()}", file=sys.stderr)
-    if args.json_output:
-        _write_text(args.json_output, json.dumps(data, ensure_ascii=False, indent=2))
-        print(f"JSON 报告已写入: {Path(args.json_output).resolve()}", file=sys.stderr)
+def _cmd_baseline(args: argparse.Namespace) -> int:
+    official_url, official_model, trials, tokens = _resolve_official(args)
+    _warn_long_context(tokens, "官方端点")
+    official_key = _resolve_key(args.official_key_file, args.official_key_env, "官方")
 
-    if args.fail_on_mismatch and data.get("verdict") in ("mismatch", "degraded"):
-        return 2
+    inner = ChatClient(official_url, official_key, timeout=args.timeout, retries=args.retries)
+    recorder = RecordingClient(inner)
+    ctx = ProbeContext(
+        official=recorder,
+        relay=DisabledClient(),
+        official_model=official_model,
+        relay_model="(baseline)",
+        trials=trials,
+        long_context_tokens=tokens,
+        timeout=args.timeout,
+    )
+    report = run_suite(
+        ctx,
+        suite=args.suite,
+        progress=_progress,
+        official_meta={
+            "base_url": official_url,
+            "model": official_model,
+            "key_masked": mask_key(official_key),
+        },
+        relay_meta={"base_url": "(baseline-mode)", "model": "(none)", "key_masked": "(none)"},
+    )
+
+    failed = [r for r in report.results if r.official.status != "pass"]
+    if failed:
+        print("官方基线录制失败，以下探针未通过，未写入基线文件：", file=sys.stderr)
+        for item in failed:
+            print(f"  - {item.name}: {item.official.summary}", file=sys.stderr)
+        return 1
+
+    traces = recorder.export()
+    document = build_baseline_file(
+        traces=traces,
+        official_meta={
+            "base_url": official_url,
+            "model": official_model,
+            "key_masked": mask_key(official_key),
+        },
+        suite=args.suite,
+        trials=trials,
+        long_context_tokens=tokens,
+        timeout=args.timeout,
+        retries=args.retries,
+        generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        tool_version=__version__,
+    )
+    document = redact_data(document, [official_key])
+
+    out = args.output or _default_baseline_path(official_model, args.suite, tokens)
+    _write_text(out, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+    count = sum(len(v) for v in traces.values())
+    print(f"官方基线已写入: {Path(out).resolve()}")
+    print(f"探针: {', '.join(document['probes'])} | 响应记录: {count} 条")
     return 0
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    try:
+        baseline = load_baseline_file(args.baseline)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+
+    _validate_url(args.relay_url, "--relay-url", bool(args.allow_insecure_http))
+    timeout = float(
+        args.timeout
+        if args.timeout is not None
+        else (baseline.get("timeout") or 180.0)
+    )
+    retries = int(
+        args.retries
+        if args.retries is not None
+        else (baseline.get("retries") if baseline.get("retries") is not None else 1)
+    )
+    relay_key = _resolve_key(args.relay_key_file, args.relay_key_env, "中转")
+    relay_client = ChatClient(args.relay_url, relay_key, timeout=timeout, retries=retries)
+
+    official = baseline["official"]
+    official_model = str(official.get("model") or "")
+    replay = ReplayClient(baseline["traces"])
+    ctx = ProbeContext(
+        official=replay,
+        relay=relay_client,
+        official_model=official_model,
+        relay_model=args.relay_model,
+        trials=int(baseline["trials"]),
+        long_context_tokens=list(baseline.get("long_context_tokens") or []),
+        timeout=timeout,
+    )
+    report = run_suite(
+        ctx,
+        suite=str(baseline["suite"]),
+        progress=_progress,
+        official_meta={
+            "base_url": official.get("base_url", ""),
+            "model": official_model,
+            "key_masked": official.get("key_masked", "(redacted)"),
+            "baseline_generated_at": baseline.get("generated_at"),
+            "baseline_tool_version": baseline.get("tool_version"),
+            "baseline_file": str(Path(args.baseline).resolve()),
+        },
+        relay_meta={
+            "base_url": args.relay_url,
+            "model": args.relay_model,
+            "key_masked": mask_key(relay_key),
+        },
+    )
+    data: dict[str, Any] = asdict(report)
+    data = redact_data(data, [relay_key])
+    return _emit_report(args, data)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -236,6 +438,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_probes()
     if args.command == "run":
         return _cmd_run(args)
+    if args.command == "baseline":
+        return _cmd_baseline(args)
+    if args.command == "compare":
+        return _cmd_compare(args)
     parser.print_help()
     return 2
 
